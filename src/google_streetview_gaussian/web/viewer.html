@@ -12,6 +12,19 @@
  <div class="capture-buttons"><button class="export" id="save-gaussian" disabled>가우시안 PNG</button><button class="primary export" id="save-both" disabled>두 장 저장</button><button class="export" id="save-streetview" disabled>스트리트뷰 PNG</button></div>
  <p id="export-status" role="status" aria-live="polite">원하는 위치와 시선을 정한 뒤 저장하세요.</p>
  <div id="saved-files" hidden></div>
+ <details id="source-export" open><summary>원본 큐브 · 파노라마 추출</summary>
+  <p class="note">아래 표시된 가장 가까운 촬영본의 실제 픽셀로 만듭니다. 다운로드 폴더에 저장하며 이미지 생성은 사용하지 않습니다.</p>
+  <label class="setting">큐브 한 면<select id="cube-size"><option value="1024">1024px</option><option value="1280" selected>1280px</option><option value="2048">2048px</option></select></label>
+  <div class="two"><button class="export" id="save-cube" disabled>큐브 6면 저장</button><button class="export" id="save-panorama" disabled>파노라마 저장</button></div>
+  <details class="panorama-settings"><summary>파노라마 설정</summary>
+   <label class="setting">방향<select id="panorama-direction"><option value="opposite">현재 시선의 반대쪽</option><option value="current">현재 시선 쪽</option></select></label>
+   <label class="setting">가로:세로<select id="panorama-aspect"><option value="2">2:1</option><option value="2.5" selected>2.5:1</option><option value="3">3:1</option></select></label>
+   <label class="setting">너비<select id="panorama-width"><option value="1920">1920px</option><option value="2560">2560px</option><option value="3840" selected>3840px</option></select></label>
+   <label class="setting">가로 화각<select id="panorama-hfov"><option value="180">180°</option><option value="225" selected>225°</option><option value="270">270°</option></select></label>
+   <label class="setting">수평선 아래 범위<select id="panorama-bottom"><option value="10">10°</option><option value="20">20°</option><option value="30" selected>30°</option></select></label>
+  </details>
+  <p class="note">큐브는 원본의 고정된 정면·우·후·좌·상·하 6면입니다. 파노라마는 이 큐브를 이어 펼치고 땅·하늘 범위를 줄입니다.</p>
+ </details>
  <details open><summary>가장 가까운 원본 스트리트뷰</summary><p id="reference-info">원본 촬영 정보를 불러오는 중…</p><div id="reference-preview"><canvas id="reference-canvas" aria-label="같은 방향과 화각의 원본 미리보기"></canvas><span id="reference-loading">원본을 불러오는 중…</span></div><button id="snap-source" disabled>이 원본 촬영 위치로 이동</button><p class="note">가장 가까운 실제 촬영 지점에서 시선·화각을 맞춥니다. 촬영 위치가 다르면 사물의 겹침은 달라질 수 있습니다.</p></details>
  <footer>마우스 회전 · 휠 확대 · 우클릭 이동 · H UI 숨김<br><span id="source-count">등록된 촬영본 사용</span><br>원본 촬영 정보는 각 데이터 폴더의 manifest.json을 참조하세요.</footer>
 </section><button id="show-ui" hidden>도구 표시 · H</button>

@@ -10,24 +10,26 @@ DOWNLOADS=Path.home()/'Downloads'
 PORT=8870
 SAVED={}
 SAVE_LOCK=threading.Lock()
+EXPORT_LOCK=threading.Lock()
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(ROOT),**kwargs)
     def translate_path(self,path):
         name=urlsplit(path).path.lstrip('/')
-        if name in {'viewer.html','viewer.css','viewer-app.mjs','reference-renderer.mjs'}:return str(WEB_ROOT/name)
+        if name in {'viewer.html','viewer.css','viewer-app.mjs','reference-renderer.mjs','export-geometry.mjs'}:return str(WEB_ROOT/name)
         return super().translate_path(path)
     def json_response(self,status,payload):
         data=json.dumps(payload,ensure_ascii=False).encode('utf-8');self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
     def do_GET(self):
         path=urlsplit(self.path).path
-        if path=='/api/capture-capabilities':return self.json_response(200,{'paired_png_save':True,'folder':str(DOWNLOADS)})
+        if path=='/api/capture-capabilities':return self.json_response(200,{'paired_png_save':True,'reference_export':True,'folder':str(DOWNLOADS)})
         if path.startswith('/api/capture-file/'):
             name=unquote(path.removeprefix('/api/capture-file/'));file=SAVED.get(name)
             if file is None or not file.is_file():return self.send_error(404)
-            data=file.read_bytes();self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Disposition',f'inline; filename="{name}"');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+            data=file.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8' if file.suffix=='.json' else 'image/png');self.send_header('Content-Disposition',f'inline; filename="{file.name}"');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
         return super().do_GET()
     def do_POST(self):
+        if urlsplit(self.path).path=='/api/export-reference':return self.export_reference()
         if urlsplit(self.path).path!='/api/save-pair':return self.send_error(404)
         if self.headers.get('Origin') not in {f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}:return self.json_response(403,{'error':'뷰어에서만 저장할 수 있습니다.'})
         if self.headers.get_content_type()!='application/json':return self.json_response(415,{'error':'JSON 요청이 필요합니다.'})
@@ -64,6 +66,31 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json_response(200,{'saved':[{'name':p.name,'path':str(p),'url':'/api/capture-file/'+p.name} for p in paths.values()],'folder':str(DOWNLOADS),'width':width,'height':height})
         except (ValueError,KeyError,TypeError) as error:return self.json_response(400,{'error':str(error)})
         except OSError as error:return self.json_response(500,{'error':f'파일 저장에 실패했습니다: {error}'})
+
+    def export_reference(self):
+        if self.headers.get('Origin') not in {f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}:
+            return self.json_response(403,{'error':'뷰어에서만 추출할 수 있습니다.'})
+        if self.headers.get_content_type()!='application/json':
+            return self.json_response(415,{'error':'JSON 요청이 필요합니다.'})
+        if not EXPORT_LOCK.acquire(blocking=False):
+            return self.json_response(409,{'error':'이미지 추출이 진행 중입니다. 완료 후 다시 눌러 주세요.'})
+        try:
+            from google_streetview_gaussian.viewer_exports import export_reference
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<=16384:raise ValueError('이미지 추출 요청이 너무 크거나 비어 있습니다.')
+            result=export_reference(ROOT,DOWNLOADS,json.loads(self.rfile.read(length)))
+            saved=[]
+            for file in result.pop('files'):
+                key=file.parent.name+'__'+file.name
+                SAVED[key]=file
+                saved.append(dict(name=file.name,url='/api/capture-file/'+key))
+            return self.json_response(200,dict(result,saved=saved))
+        except (ValueError,KeyError,TypeError,FileNotFoundError) as error:
+            return self.json_response(400,{'error':str(error)})
+        except OSError as error:
+            return self.json_response(500,{'error':f'이미지를 저장하지 못했습니다: {error}'})
+        finally:
+            EXPORT_LOCK.release()
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--no-browser',action='store_true');parser.add_argument('--data-dir',type=Path,required=True);parser.add_argument('--port',type=int,default=8870);args=parser.parse_args();ROOT=args.data_dir.expanduser().resolve();PORT=args.port;url=f'http://127.0.0.1:{PORT}/viewer.html'

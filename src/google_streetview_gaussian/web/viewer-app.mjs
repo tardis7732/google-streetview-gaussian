@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {SparkRenderer,SplatMesh} from '@sparkjsdev/spark';
 import {ReferenceRenderer} from './reference-renderer.mjs';
+import {panoramaYaw} from './export-geometry.mjs';
 
 const $=id=>document.getElementById(id);
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.05,1000);
@@ -12,7 +13,7 @@ const metadata=await fetch('manifest.json').then(r=>{if(!r.ok)throw new Error('�
 const splat=new SplatMesh({url:metadata.model_file||'scene.ply'});splat.rotation.x=Math.PI;scene.add(splat);
 $('dataset-meta').textContent=`${metadata.date||'촬영월 미지정'} · ${metadata.collection_radius_m??'?'}m`;
 $('source-count').textContent=`정렬된 촬영본 ${metadata.sources.length}개 사용`;
-let references=[],referenceRenderer,modelReady=false,referenceReady=false,captureBusy=false,previewTimer,previewGeneration=0;
+let references=[],referenceRenderer,modelReady=false,referenceReady=false,referenceExportReady=false,captureBusy=false,previewTimer,previewGeneration=0;
 const locations=metadata.sources.map(p=>({id:p.id,p:[p.camera_world[0],-p.camera_world[1],-p.camera_world[2]]}));
 locations.forEach((p,i)=>$('location').add(new Option(`지점 ${i+1} · ${p.id.slice(0,7)}`,String(i))));
 function street(){const p=locations[Number($('location').value)].p;camera.position.set(...p);controls.target.set(p[0]-7,p[1],p[2]);controls.update();}
@@ -30,7 +31,7 @@ addEventListener('keydown',e=>{if(e.key.toLowerCase()==='h'&&!/INPUT|SELECT|TEXT
 function pose(width,height){camera.updateMatrixWorld(true);const d=camera.getWorldDirection(new THREE.Vector3());return {position_viewer:camera.position.toArray(),position_edn:[camera.position.x,-camera.position.y,-camera.position.z],quaternion_xyzw_viewer:camera.quaternion.toArray(),matrix_world:camera.matrixWorld.toArray(),matrix_order:'column-major',coordinate_frame:'viewer: east/up/south; source geometry: east/down/north, metres',width,height,aspect:width/height,vertical_fov_degrees:camera.fov,horizontal_fov_degrees:THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*width/height)),heading_degrees:(THREE.MathUtils.radToDeg(Math.atan2(d.x,-d.z))+360)%360,pitch_degrees:THREE.MathUtils.radToDeg(Math.atan2(d.y,Math.hypot(d.x,d.z)))};}
 function nearest(position){let best=null;for(const s of references){const p=s.camera_world,dx=position[0]-p[0],dy=position[1]-p[1],dz=position[2]-p[2],distance=Math.hypot(dx,dy,dz);if(!best||distance<best.distance_m)best={source:s,distance_m:distance,horizontal_distance_m:Math.hypot(dx,dz)};}return best;}
 function closest(){return nearest([camera.position.x,-camera.position.y,-camera.position.z]);}
-function updateButtons(){$('save-gaussian').disabled=captureBusy||!modelReady;$('save-streetview').disabled=captureBusy||!referenceReady;$('save-both').disabled=captureBusy||!modelReady||!referenceReady;$('snap-source').disabled=captureBusy||!referenceReady;}
+function updateButtons(){$('save-gaussian').disabled=captureBusy||!modelReady;$('save-streetview').disabled=captureBusy||!referenceReady;$('save-both').disabled=captureBusy||!modelReady||!referenceReady;$('snap-source').disabled=captureBusy||!referenceReady;for(const id of ['save-cube','save-panorama'])$(id).disabled=captureBusy||!referenceReady||!referenceExportReady;}
 function updateInfo(){if(!referenceReady)return;const n=closest();$('reference-info').textContent=`${n.source.date} · ${n.source.id.slice(0,10)}… · 촬영 위치까지 ${n.distance_m.toFixed(1)}m`;}
 async function updatePreview(){
  if(!referenceReady||captureBusy)return;const seq=++previewGeneration,n=closest();updateInfo();
@@ -41,21 +42,41 @@ controls.addEventListener('change',()=>{updateInfo();clearTimeout(previewTimer);
 $('snap-source').onclick=()=>{const n=closest(),p=n.source.camera_world,dir=camera.getWorldDirection(new THREE.Vector3()),distance=Math.max(2,camera.position.distanceTo(controls.target));camera.position.set(p[0],-p[1],-p[2]);controls.target.copy(camera.position).addScaledVector(dir,distance);$('location').value=String(locations.findIndex(s=>s.id===n.source.id));controls.update();updatePreview();};
 async function initReferences(){try{const response=await fetch('panorama_index.json');if(!response.ok)throw new Error('파노라마 인덱스가 없습니다.');const index=await response.json();references=index.sources;if(!references.length||references.some(s=>String(s.date).slice(0,7)!==metadata.date||!s.world_to_pano_cv))throw new Error('원본 촬영 정보가 맞지 않습니다.');referenceRenderer=new ReferenceRenderer($('reference-canvas'));referenceReady=true;updateButtons();updatePreview();}catch(error){$('reference-info').textContent='원본 파노라마를 사용할 수 없습니다. panorama_index.json과 panoramas 폴더를 확인하세요.';$('reference-loading').hidden=true;console.error(error);}}
 initReferences();
+fetch('/api/capture-capabilities').then(r=>r.json()).then(c=>{referenceExportReady=c.reference_export===true;updateButtons();if(!referenceExportReady)for(const id of ['save-cube','save-panorama'])$(id).title='새 버전의 뷰어 서버로 다시 열어 주세요.';}).catch(()=>{for(const id of ['save-cube','save-panorama'])$(id).title='새 버전의 뷰어 서버로 다시 열어 주세요.';});
 function dimensions(){const b=renderer.getDrawingBufferSize(new THREE.Vector2());if($('resolution').value==='screen')return [b.x,b.y];const edge=Number($('resolution').value),a=camera.aspect;return a>=1?[edge,Math.round(edge/a)]:[Math.round(edge*a),edge];}
 function nextFrames(n=3){return new Promise(resolve=>{function tick(){if(--n<=0)resolve();else requestAnimationFrame(tick);}requestAnimationFrame(tick);});}
 function png(canvas){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('PNG를 만들지 못했습니다.')),'image/png'));}
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 function message(text,error=false){$('export-status').textContent=text;$('export-status').classList.toggle('error',error);}
 function base64(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('이미지를 읽지 못했습니다.'));reader.readAsDataURL(blob);});}
+function showSaved(result,labels){
+ const container=$('saved-files');container.replaceChildren();
+ for(const [i,file] of result.saved.entries()){const link=document.createElement('a');link.href=file.url;link.target='_blank';link.rel='noopener';link.textContent=labels?.[i]||file.name;container.append(link);}
+ const folder=document.createElement('span');folder.className='saved-folder';folder.textContent=`저장 폴더: ${result.folder}`;container.append(folder);container.hidden=false;
+}
 async function savePair(gaussian,streetview,prefix){
  const [g,s]=await Promise.all([base64(gaussian),base64(streetview)]);
  const response=await fetch('/api/save-pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix,gaussian:g,streetview:s})});
  let result;try{result=await response.json();}catch{throw new Error('open_viewer.cmd로 뷰어를 다시 열어 주세요.');}
  if(!response.ok)throw new Error(result.error||'두 장을 저장하지 못했습니다.');
- const container=$('saved-files');container.replaceChildren();
- for(const [i,file] of result.saved.entries()){const link=document.createElement('a');link.href=file.url;link.target='_blank';link.textContent=i===0?'저장된 가우시안 열기':'저장된 스트리트뷰 열기';container.append(link);}
- container.hidden=false;container.title=result.folder;
+ showSaved(result,['저장된 가우시안 열기','저장된 스트리트뷰 열기']);
 }
+async function exportReference(mode){
+ if(captureBusy||!referenceReady||!referenceExportReady)return;
+ captureBusy=true;previewGeneration++;clearTimeout(previewTimer);controls.enabled=false;updateButtons();
+ try{
+  const match=closest(),body={mode,source_id:match.source.id,cube_size:Number($('cube-size').value)};
+  if(mode==='panorama')Object.assign(body,{width:Number($('panorama-width').value),aspect:Number($('panorama-aspect').value),hfov:Number($('panorama-hfov').value),bottom:Number($('panorama-bottom').value),yaw:panoramaYaw(match.source.world_to_pano_cv,camera.getWorldDirection(new THREE.Vector3()).toArray(),$('panorama-direction').value==='opposite')});
+  message(`${mode==='cube'?'원본 큐브 6면':'큐브 픽셀로 파노라마'} 추출 중…`);
+  const response=await fetch('/api/export-reference',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let result;try{result=await response.json();}catch{throw new Error('새 버전의 뷰어 서버로 다시 열어 주세요.');}
+  if(!response.ok)throw new Error(result.error||'원본 추출에 실패했습니다.');
+  showSaved(result);
+  message(`${mode==='cube'?`큐브 6면 · ${body.cube_size}px`:`파노라마 · ${body.width} × ${Math.round(body.width/body.aspect)}px`} 저장 완료 · 원본 촬영 위치까지 ${match.distance_m.toFixed(1)}m`);
+ }catch(error){message(`추출 실패: ${error.message}`,true);console.error(error);}
+ finally{captureBusy=false;controls.enabled=true;updateButtons();updatePreview();}
+}
+$('save-cube').onclick=()=>exportReference('cube');$('save-panorama').onclick=()=>exportReference('panorama');
 async function capture(mode){
  if(captureBusy)return;captureBusy=true;previewGeneration++;clearTimeout(previewTimer);controls.enabled=false;updateButtons();
  const oldSize=renderer.getSize(new THREE.Vector2()),oldRatio=renderer.getPixelRatio(),oldAspect=camera.aspect;

@@ -22,4 +22,5 @@ jobs:
       - run: python -m pytest -q
       - run: node --check src/google_streetview_gaussian/web/viewer-app.mjs
       - run: node --check src/google_streetview_gaussian/web/reference-renderer.mjs
+      - run: node --test tests/test_export_geometry.mjs
       - run: python -m build

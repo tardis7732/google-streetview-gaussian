@@ -1,5 +1,7 @@
 # Google Street View Gaussian
 
+The viewer includes **Save cube (6 faces)** and **Save panorama** buttons for the nearest preserved source photograph. Cube exports include six calibrated 90° PNGs and a reusable manifest. Panorama exports use those source pixels with selectable heading (current/opposite), aspect ratio, horizontal field of view and ground crop; the default is 3840×1536 (2.5:1). Each export saves to a separate Downloads folder with provenance JSON, without synthesis or ZIP files. Restart the viewer server after updating.
+
 [한국어 / complete instructions](README.md)
 
 An experimental toolkit for exact-month Google Street View collection, calibrated visual SfM, Brush/gsplat Gaussian reconstruction, local ground fusion, bounded ground-gap repair, and paired Gaussian/reference PNG capture.
